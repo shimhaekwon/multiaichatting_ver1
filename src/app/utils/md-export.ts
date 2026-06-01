@@ -1,6 +1,6 @@
 import { CHATBOTS } from '~app/consts'
-import { BotId } from '~app/bots'
-import { RoundSession } from '~types/round'
+import type { BotId } from '~app/bots'
+import type { RoundSession } from '~types/round'
 import { buildContextForLlm } from '~app/utils/context-builder'
 
 async function download(filename: string, md: string): Promise<void> {
