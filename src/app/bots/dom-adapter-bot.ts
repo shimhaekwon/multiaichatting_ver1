@@ -8,6 +8,7 @@ const ERROR_MAP: Record<string, ErrorCode> = {
   ERR_003: ErrorCode.NETWORK_ERROR,
   ERR_004: ErrorCode.DOM_SELECTOR_FAILED,
   ERR_005: ErrorCode.TOKEN_LIMIT_EXCEEDED,
+  ERR_006: ErrorCode.RESPONSE_TIMEOUT,
 }
 
 export abstract class DomAdapterBot extends AbstractBot {

@@ -97,14 +97,25 @@ function findStop(s: AdapterSelectors): HTMLElement | null {
   return $(s.stopButton)
 }
 
-function observeResponse(s: AdapterSelectors, onUpdate: (text: string, done: boolean) => void): () => void {
+function observeResponse(
+  s: AdapterSelectors,
+  onUpdate: (text: string, done: boolean) => void,
+  onError: (code: string, message: string) => void,
+): () => void {
   let lastText = ''
   let lastChange = Date.now()
+  const startedAt = Date.now()
   const debounce = s.doneDebounceMs ?? 1500
   let finished = false
   let mo: MutationObserver | null = null
   let timer: ReturnType<typeof setInterval> | null = null
   let lastCheck = 0
+  let hintShown = false
+  // [안전망] 백그라운드 탭은 rAF 렌더가 멈춰(ChatGPT/Gemini 등) 응답이 DOM 에 안 그려질 수 있다.
+  // 그러면 done 이 영영 안 와 라운드가 hang 하므로, 아래 상한으로 종료시키고 사용자에게 포그라운드 힌트를 표시한다.
+  const HIDDEN_HINT_MS = 7000 // 숨김+무텍스트 7초 → "탭을 앞으로" 힌트 표시
+  const HIDDEN_MAX_MS = 60000 // 숨김+무텍스트 60초 → 타임아웃(라운드 종료)
+  const HARD_MAX_MS = 180000 // 모든 경우 절대 상한
 
   const cleanup = () => {
     finished = true
@@ -137,6 +148,24 @@ function observeResponse(s: AdapterSelectors, onUpdate: (text: string, done: boo
     if (done) {
       cleanup()
       onUpdate(lastText, true)
+      return
+    }
+    // [안전망] 영구 hang 방지 + 백그라운드 안내. (숨김 탭 setInterval 은 ~1초로 throttle 되지만 상한 판정엔 충분)
+    const waited = Date.now() - startedAt
+    if (!lastText && document.hidden) {
+      if (!hintShown && waited > HIDDEN_HINT_MS) {
+        hintShown = true
+        onUpdate('⏸ 이 LLM 탭이 백그라운드라 응답이 화면에 그려지지 않습니다. 탭을 앞으로 가져오면 표시됩니다…', false)
+      }
+      if (waited > HIDDEN_MAX_MS) {
+        cleanup()
+        onError('ERR_006', '백그라운드 탭에서 응답이 렌더되지 않아 받지 못했습니다. 해당 LLM 탭을 앞으로 가져온 뒤 다시 시도하세요.')
+        return
+      }
+    }
+    if (waited > HARD_MAX_MS) {
+      cleanup()
+      onError('ERR_006', '응답 시간이 초과되었습니다.')
     }
   }
 
@@ -181,9 +210,15 @@ chrome.runtime.onConnect.addListener((port) => {
       fillPrompt(s, msg.prompt)
       await new Promise((r) => setTimeout(r, 300))
       pressEnterOrClick(s)
-      stopObserve = observeResponse(s, (text, done) => {
-        port.postMessage(done ? { action: 'DONE' } : { action: 'RESPONSE_CHUNK', content: text })
-      })
+      stopObserve = observeResponse(
+        s,
+        (text, done) => {
+          port.postMessage(done ? { action: 'DONE' } : { action: 'RESPONSE_CHUNK', content: text })
+        },
+        (code, message) => {
+          port.postMessage({ action: 'ERROR', code, message })
+        },
+      )
       port.onDisconnect.addListener(() => {
         stopObserve?.()
         stopObserve = null

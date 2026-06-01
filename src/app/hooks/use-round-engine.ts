@@ -92,7 +92,7 @@ export function useRoundEngine(): RoundEngine {
       await Promise.all(
         slots.map(async (s) => {
           const ctx = buildContextForLlm(s.botId, prev, roundNo, userPrompt, participantBotIds)
-          const full = composePrompt(userPrompt, ctx, tokenLimit)
+          const full = composePrompt(userPrompt, ctx, tokenLimit, roundNo)
           await s.chat.sendMessage(full)
           completedAt.set(s.botId, Date.now())
           if (store.get(roundSessionAtom)?.status !== 'STOPPED') completedNaturally.add(s.botId)

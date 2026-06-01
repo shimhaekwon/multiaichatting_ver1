@@ -36,7 +36,6 @@ export interface RoundSession {
 
 export interface SecretChat {
   targetLlm: BotId
-  tokenLimit: number
   messages: { role: 'user' | 'assistant'; content: string }[]
-  tokenCount: number
+  tokenCount: number // 사용량 표시용(정보) — 전송을 막는 예산 게이트 아님
 }

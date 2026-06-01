@@ -52,7 +52,7 @@ const ConversationPanel: FC<Props> = (props) => {
   const setSecretChat = useSetAtom(secretChatAtom)
 
   const openSecretChat = useCallback(() => {
-    setSecretChat({ targetLlm: props.botId, tokenLimit: 1000, messages: [], tokenCount: 0 })
+    setSecretChat({ targetLlm: props.botId, messages: [], tokenCount: 0 })
   }, [props.botId, setSecretChat])
 
   const onSubmit = useCallback(

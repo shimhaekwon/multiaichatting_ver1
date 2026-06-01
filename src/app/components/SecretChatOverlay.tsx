@@ -4,7 +4,7 @@ import { useTranslation } from 'react-i18next'
 import { secretChatAtom } from '~app/state/round'
 import { createBotInstance, BotId } from '~app/bots'
 import { CHATBOTS } from '~app/consts'
-import { tokenLimitInstruction, approxTokens } from '~app/utils/context-builder'
+import { approxTokens } from '~app/utils/context-builder'
 import Button from './Button'
 import Dialog from './Dialog'
 
@@ -20,8 +20,8 @@ function SecretChatOverlay() {
   if (!secretData) return null
 
   const { targetLlm, messages, tokenCount } = secretData
-  const tokenRemaining = secretData.tokenLimit - tokenCount
-  const canSend = inputValue.trim() && !sending && tokenRemaining > approxTokens(inputValue)
+  // [비밀채팅] 라운드의 토큰 예산과 무관하게 자유롭게 진행 — 전송 조건은 입력 유무/전송중 여부만.
+  const canSend = !!inputValue.trim() && !sending
 
   // [B2] targetLlm이 바뀌면(다른 셀 🔒 연속 열기) 봇 인스턴스 재생성 — 이전 LLM 봇 재사용 방지
   if (!botRef.current || botRef.current.llm !== targetLlm) {
@@ -42,7 +42,7 @@ function SecretChatOverlay() {
       d.messages.push({ role: 'user' as const, content: text }, { role: 'assistant' as const, content: '' })
       d.tokenCount += approxTokens(text)
     })
-    const full = text + tokenLimitInstruction(secretData.tokenLimit)
+    const full = text // 라운드 토큰 지시 없이 원문 그대로 — 자유 진행
     try {
       const gen = await botRef.current.bot.sendMessage({ prompt: full, signal: ac.signal })
       for await (const ans of gen) {

@@ -44,12 +44,18 @@ export function tokenLimitInstruction(tokenLimit: number): string {
   return `\n\n(응답은 약 ${tokenLimit} 토큰 이내로 간결하게 작성해 주세요.)`
 }
 
-export function composePrompt(userPrompt: string, ctx: LlmContext | null, tokenLimit: number): string {
+export function composePrompt(
+  userPrompt: string,
+  ctx: LlmContext | null,
+  tokenLimit: number,
+  roundNo: number,
+): string {
   let p = userPrompt
   if (ctx && Object.keys(ctx.others).length) {
     p += `\n\n[이전 라운드 다른 AI 의견]\n` + serializeOthersYaml(ctx.others)
   }
   p += tokenLimitInstruction(tokenLimit)
+  p += `\n(${roundNo}라운드 요청)` // 토큰 지시문 바로 뒤에 현재 요청이 몇 라운드인지 표시
   return p
 }
 
