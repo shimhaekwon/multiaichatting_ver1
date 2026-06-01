@@ -1,0 +1,198 @@
+import cfg from './adapter-config.json'
+
+// 진단용 디버그 로그 (각 LLM 탭 콘솔에 [MC] 태그로 출력). 필요 시 true 로.
+const DEBUG = false
+const log = (...a: any[]) => {
+  if (DEBUG) console.log('[MC]', ...a)
+}
+
+interface AdapterSelectors {
+  version: number
+  promptArea: string
+  promptIsContentEditable?: boolean
+  // 입력 주입 방식. 일부 리치텍스트 에디터는 textContent/native-setter로 내부 모델이 갱신되지 않음:
+  //  - 'execCommand': TipTap/ProseMirror (Grok). selectAll+insertText로 editing 파이프라인(beforeinput) 경유
+  //  - 'paste'      : Lexical (Perplexity). 합성 paste 이벤트의 clipboardData를 에디터가 직접 읽어 모델 갱신
+  //  - 미지정       : ChatGPT/Claude/Gemini(contenteditable) · DeepSeek(textarea) 기존 경로
+  fillMethod?: 'execCommand' | 'paste'
+  sendButton?: string
+  responseArea: string
+  stopButton?: string
+  generatingFlag?: string
+  doneDebounceMs?: number
+  loginIndicator?: string
+}
+
+const configs = cfg as unknown as Record<string, AdapterSelectors>
+
+const $ = (sel?: string) => (sel ? document.querySelector<HTMLElement>(sel) : null)
+const $all = (sel?: string) => (sel ? [...document.querySelectorAll<HTMLElement>(sel)] : [])
+
+function isLoginPage(s: AdapterSelectors): boolean {
+  if (s.loginIndicator) return !!$(s.loginIndicator)
+  return !$(s.promptArea)
+}
+
+function placeCaretAtEnd(el: HTMLElement) {
+  try {
+    const r = document.createRange()
+    r.selectNodeContents(el)
+    r.collapse(false)
+    const sel = window.getSelection()
+    sel?.removeAllRanges()
+    sel?.addRange(r)
+  } catch {
+    /* selection API unavailable */
+  }
+}
+
+function fillPrompt(s: AdapterSelectors, prompt: string) {
+  const box = $(s.promptArea)
+  if (!box) return
+  box.focus()
+  // [Grok] TipTap/ProseMirror: textContent 직접 설정은 에디터 내부 모델을 갱신하지 않아 제출이 빈 값으로 나감.
+  // selectAll 후 execCommand insertText 는 beforeinput 을 발생시켜 에디터가 모델을 동기화함. (실측: paste/textContent ✗)
+  if (s.fillMethod === 'execCommand') {
+    document.execCommand('selectAll', false)
+    document.execCommand('insertText', false, prompt)
+    return
+  }
+  // [Perplexity] Lexical: textContent/execCommand 모두 모델 미갱신. 합성 paste 의 clipboardData 를 에디터가 직접 읽어 채움. (실측)
+  if (s.fillMethod === 'paste') {
+    placeCaretAtEnd(box)
+    const dt = new DataTransfer()
+    dt.setData('text/plain', prompt)
+    box.dispatchEvent(new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: dt }))
+    return
+  }
+  if (s.promptIsContentEditable) {
+    box.textContent = prompt
+    box.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText', data: prompt }))
+    if (box.textContent !== prompt) {
+      document.execCommand('insertText', false, prompt)
+    }
+  } else {
+    const setter = Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, 'value')!.set!
+    setter.call(box, prompt)
+    box.dispatchEvent(new Event('input', { bubbles: true }))
+  }
+}
+
+function pressEnterOrClick(s: AdapterSelectors) {
+  const btn = s.sendButton ? $(s.sendButton) : null
+  if (btn) {
+    btn.click()
+  } else {
+    $(s.promptArea)?.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true }),
+    )
+  }
+}
+
+function findStop(s: AdapterSelectors): HTMLElement | null {
+  if (!s.stopButton) return null
+  if (s.stopButton.includes('*|href')) {
+    return document.querySelector<HTMLElement>("use[*|href$='pplx-icon-player-stop-filled']")?.closest('button') ?? null
+  }
+  return $(s.stopButton)
+}
+
+function observeResponse(s: AdapterSelectors, onUpdate: (text: string, done: boolean) => void): () => void {
+  let lastText = ''
+  let lastChange = Date.now()
+  const debounce = s.doneDebounceMs ?? 1500
+  let finished = false
+  let mo: MutationObserver | null = null
+  let timer: ReturnType<typeof setInterval> | null = null
+  let lastCheck = 0
+
+  const cleanup = () => {
+    finished = true
+    mo?.disconnect()
+    if (timer) clearInterval(timer)
+  }
+
+  const check = () => {
+    if (finished) return
+    const els = $all(s.responseArea)
+    const cur = els.length ? els[els.length - 1].innerText || '' : ''
+    if (cur !== lastText) {
+      lastText = cur
+      lastChange = Date.now()
+      onUpdate(cur, false)
+    }
+    const flag = s.generatingFlag ? $(s.generatingFlag) : null
+    const stop = findStop(s)
+    const stable = Date.now() - lastChange > debounce
+    let done = false
+    if (s.generatingFlag) {
+      done = !flag && !!lastText
+    } else if (s.stopButton) {
+      // [RT-1] stop 버튼 소멸 OR 텍스트 안정화 — selector 노후 시에도 종료되도록 안전망
+      done = !!lastText && (!stop || stable)
+    } else {
+      done = !!lastText && stable
+    }
+    log('observe', { resp: els.length, len: lastText.length, stop: !!stop, stable, done })
+    if (done) {
+      cleanup()
+      onUpdate(lastText, true)
+    }
+  }
+
+  // [백그라운드 탭 대응] MutationObserver는 비활성 탭에서도 DOM 변화를 감지(setInterval throttle 회피).
+  // 비활성 탭에서 ChatGPT 응답이 탭을 열어야만 넘어오던 문제 해결. 스트리밍 mutation 폭주는 100ms throttle.
+  mo = new MutationObserver(() => {
+    const now = Date.now()
+    if (now - lastCheck >= 100) {
+      lastCheck = now
+      check()
+    }
+  })
+  mo.observe(document.body, { childList: true, subtree: true, characterData: true })
+  // 안정화(debounce) 판정용 보조 타이머(백그라운드선 throttle되지만 DOM 변화는 MutationObserver가 잡음)
+  timer = setInterval(check, 500)
+  check()
+  return cleanup
+}
+
+chrome.runtime.onConnect.addListener((port) => {
+  let currentSelectors: AdapterSelectors | undefined
+  let stopObserve: (() => void) | null = null
+
+  port.onMessage.addListener(async (msg: any) => {
+    if (msg.action === 'SEND_PROMPT') {
+      const s = configs[msg.llm]
+      log('SEND_PROMPT', msg.llm, location.href)
+      if (!s?.promptArea || !s?.responseArea) {
+        port.postMessage({ action: 'ERROR', code: 'ERR_004', message: 'Selector not found for LLM: ' + msg.llm })
+        return
+      }
+      currentSelectors = s
+      // [ERR_002] promptArea 렌더 대기: 새로 연 탭은 status=complete여도 SPA 렌더 전일 수 있음 (최대 ~3초)
+      for (let i = 0; i < 30 && !document.querySelector(s.promptArea); i++) {
+        await new Promise((r) => setTimeout(r, 100))
+      }
+      log('promptArea?', !!document.querySelector(s.promptArea), 'isLoginPage?', isLoginPage(s))
+      if (isLoginPage(s)) {
+        port.postMessage({ action: 'ERROR', code: 'ERR_002', message: 'Login required or site not ready' })
+        return
+      }
+      fillPrompt(s, msg.prompt)
+      await new Promise((r) => setTimeout(r, 300))
+      pressEnterOrClick(s)
+      stopObserve = observeResponse(s, (text, done) => {
+        port.postMessage(done ? { action: 'DONE' } : { action: 'RESPONSE_CHUNK', content: text })
+      })
+      port.onDisconnect.addListener(() => {
+        stopObserve?.()
+        stopObserve = null
+      })
+    } else if (msg.action === 'STOP') {
+      if (currentSelectors) findStop(currentSelectors)?.click()
+      stopObserve?.()
+      stopObserve = null
+      port.postMessage({ action: 'DONE' })
+    }
+  })
+})

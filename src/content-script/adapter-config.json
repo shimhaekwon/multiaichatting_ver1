@@ -1,0 +1,53 @@
+{
+  "chatgpt": {
+    "version": 1,
+    "promptArea": "div#prompt-textarea",
+    "promptIsContentEditable": true,
+    "sendButton": "button[data-testid='send-button']",
+    "responseArea": "div[data-message-author-role='assistant']",
+    "stopButton": "button[data-testid='stop-button']"
+  },
+  "claude": {
+    "version": 1,
+    "promptArea": "div.ProseMirror",
+    "promptIsContentEditable": true,
+    "sendButton": "",
+    "responseArea": "div.standard-markdown",
+    "stopButton": "button[aria-label='응답 중단'], button[aria-label='Stop response']"
+  },
+  "gemini": {
+    "version": 2,
+    "promptArea": "div.ql-editor",
+    "promptIsContentEditable": true,
+    "sendButton": "",
+    "responseArea": ".model-response-text",
+    "stopButton": "button[aria-label='대답 생성 중지'], button:has(mat-icon[fonticon='stop'])"
+  },
+  "deepseek": {
+    "version": 1,
+    "promptArea": "textarea",
+    "promptIsContentEditable": false,
+    "sendButton": "",
+    "responseArea": "div.ds-assistant-message-main-content",
+    "stopButton": "",
+    "doneDebounceMs": 1500
+  },
+  "perplexity": {
+    "version": 2,
+    "promptArea": "#ask-input",
+    "promptIsContentEditable": true,
+    "fillMethod": "paste",
+    "sendButton": "button[aria-label='제출'], button[aria-label='Submit']",
+    "responseArea": "div[id^='markdown-content']",
+    "stopButton": "button:has(use[*|href$='pplx-icon-player-stop-filled'])"
+  },
+  "grok": {
+    "version": 2,
+    "promptArea": "div.tiptap.ProseMirror",
+    "promptIsContentEditable": true,
+    "fillMethod": "execCommand",
+    "sendButton": "button[data-testid='chat-submit']",
+    "responseArea": "div.response-content-markdown",
+    "stopButton": "button[aria-label='모델 응답 중지'], button[aria-label='Stop model response']"
+  }
+}
