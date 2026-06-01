@@ -34,6 +34,19 @@ async function ensureTab(llm: string): Promise<number | null> {
   })
 }
 
+// content script 가 없는 탭(확장 리로드 후 기존 탭, 설치 전부터 열려 있던 탭)에 프로그램적으로 주입.
+// dom-adapter 는 window 플래그로 중복 초기화를 막으므로 이미 있던 탭에 또 넣어도 안전하다(무동작).
+async function injectContentScript(tabId: number): Promise<void> {
+  try {
+    const js = chrome.runtime.getManifest().content_scripts?.[0]?.js
+    if (js && js.length) {
+      await chrome.scripting.executeScript({ target: { tabId }, files: js })
+    }
+  } catch {
+    /* 이미 주입됨 / 권한 없음 / 제약 페이지 등 — 무시 */
+  }
+}
+
 async function connectToCSWithRetry(
   tabId: number,
   name: string,
@@ -51,6 +64,8 @@ async function connectToCSWithRetry(
     } catch {
       /* tabs.connect failed */
     }
+    // [ERR_002 자동복구] 연결 실패 = content script 미주입 → 주입 후 재시도(확장 리로드 후 F5 불필요하게)
+    await injectContentScript(tabId)
     if (i < retries - 1) await new Promise((r) => setTimeout(r, delay))
   }
   return null
@@ -75,7 +90,7 @@ chrome.runtime.onConnect.addListener((appPort) => {
       appPort.postMessage({
         action: 'ERROR',
         code: 'ERR_002',
-        message: 'Content script not available — login required',
+        message: 'LLM 탭에 연결하지 못했습니다 — 해당 탭을 새로고침(F5)한 뒤 다시 시도하거나 로그인 상태를 확인하세요.',
       })
       return
     }

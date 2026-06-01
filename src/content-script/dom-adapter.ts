@@ -185,7 +185,14 @@ function observeResponse(
   return cleanup
 }
 
-chrome.runtime.onConnect.addListener((port) => {
+// 자동 재주입(ERR_002 복구)으로 content script 인스턴스가 둘이 돼도 onConnect 이중 등록을 막는다(window 플래그).
+const mcWin = window as unknown as { __mcAdapterReady?: boolean }
+if (!mcWin.__mcAdapterReady) {
+  mcWin.__mcAdapterReady = true
+  chrome.runtime.onConnect.addListener(handleAppConnect)
+}
+
+function handleAppConnect(port: chrome.runtime.Port) {
   let currentSelectors: AdapterSelectors | undefined
   let stopObserve: (() => void) | null = null
 
@@ -230,4 +237,4 @@ chrome.runtime.onConnect.addListener((port) => {
       port.postMessage({ action: 'DONE' })
     }
   })
-})
+}
