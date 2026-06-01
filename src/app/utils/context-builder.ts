@@ -1,7 +1,7 @@
 import { stringify as yamlStringify } from 'yaml'
 import GPT3Tokenizer from 'gpt3-tokenizer'
-import { BotId } from '~app/bots'
-import { RoundRecord } from '~types/round'
+import type { BotId } from '~app/bots'
+import type { RoundRecord } from '~types/round'
 
 export interface LlmContext {
   roundNo: number
