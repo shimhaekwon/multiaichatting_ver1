@@ -97,8 +97,14 @@ function findStop(s: AdapterSelectors): HTMLElement | null {
   return $(s.stopButton)
 }
 
+// baseCount = **전송 직전** responseArea 요소 수(= 직전 라운드까지의 응답 수). 새 응답은 그보다 개수가 늘어난다.
+// [staleness fix] 새 라운드 시작 시 DOM 엔 직전 라운드 응답이 responseArea 의 마지막 요소로 남아 있어, baseline
+// 없이 els[last] 를 읽으면 새 응답 컨테이너가 뜨기 전에 stop버튼 부재(`!stop`)/텍스트 안정(`stable`)으로 직전
+// 응답에 done 이 걸린다 → 라운드 N 셀에 R(N-1) 저장 = "한 라운드씩 밀림". baseCount 게이팅으로 차단.
+// (6종 모두 responseArea = 턴별 누적 컨테이너라 새 라운드면 개수가 +1. 개수 기준이라 SPA 리렌더의 노드 교체엔 영향 없음.)
 function observeResponse(
   s: AdapterSelectors,
+  baseCount: number,
   onUpdate: (text: string, done: boolean) => void,
   onError: (code: string, message: string) => void,
 ): () => void {
@@ -126,7 +132,8 @@ function observeResponse(
   const check = () => {
     if (finished) return
     const els = $all(s.responseArea)
-    const cur = els.length ? els[els.length - 1].innerText || '' : ''
+    // 새 응답(요소 개수가 baseCount 초과)이 확인되기 전엔 cur='' → lastText 미충전 → stale done 불가.
+    const cur = els.length > baseCount ? els[els.length - 1].innerText || '' : ''
     if (cur !== lastText) {
       lastText = cur
       lastChange = Date.now()
@@ -144,7 +151,7 @@ function observeResponse(
     } else {
       done = !!lastText && stable
     }
-    log('observe', { resp: els.length, len: lastText.length, stop: !!stop, stable, done })
+    log('observe', { resp: els.length, base: baseCount, len: lastText.length, stop: !!stop, stable, done })
     if (done) {
       cleanup()
       onUpdate(lastText, true)
@@ -214,11 +221,15 @@ function handleAppConnect(port: chrome.runtime.Port) {
         port.postMessage({ action: 'ERROR', code: 'ERR_002', message: 'Login required or site not ready' })
         return
       }
+      // [staleness fix] 전송 전 기존 응답 수를 baseline 으로 고정 — 새 응답은 이보다 개수가 늘어난다.
+      // (직전 라운드 응답이나, 이 LLM 탭에 이미 있던 대화 이력을 새 응답으로 오인하지 않게.)
+      const baseCount = document.querySelectorAll(s.responseArea).length
       fillPrompt(s, msg.prompt)
       await new Promise((r) => setTimeout(r, 300))
       pressEnterOrClick(s)
       stopObserve = observeResponse(
         s,
+        baseCount,
         (text, done) => {
           port.postMessage(done ? { action: 'DONE' } : { action: 'RESPONSE_CHUNK', content: text })
         },
