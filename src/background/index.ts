@@ -1,4 +1,5 @@
 import Browser from 'webextension-polyfill'
+import { mcNetInterceptor } from '~/content-script/net-intercept'
 
 // expose storage.session to content scripts
 chrome.storage.session.setAccessLevel({ accessLevel: 'TRUSTED_AND_UNTRUSTED_CONTEXTS' })
@@ -32,6 +33,24 @@ async function ensureTab(llm: string): Promise<number | null> {
     }
     chrome.tabs.onUpdated.addListener(li)
   })
+}
+
+// [Task #7 Phase 1] 네트워크 인터셉터(MAIN world)를 프롬프트 전송 직전에 주입.
+// 완성 스트림 fetch 는 전송 시점에 발생하므로, 여기서 주입하면 그 fetch 를 항상 선행 패치한다.
+// MAIN world 라야 페이지의 fetch/XHR 를 잡을 수 있고(ISOLATED CS 의 fetch 는 별개), Chrome 주입이라 CSP 면제.
+// 인터셉터는 window.__mcNetInstalled 가드로 idempotent → 매 전송 호출해도 이중 패치 없음.
+// 실패(제약 페이지/미준비)는 non-fatal — 기존 DOM 어댑터 경로는 그대로 동작한다.
+async function installNetInterceptor(tabId: number): Promise<void> {
+  try {
+    await chrome.scripting.executeScript({
+      target: { tabId },
+      world: 'MAIN',
+      injectImmediately: true,
+      func: mcNetInterceptor,
+    })
+  } catch {
+    /* 제약 페이지 / 탭 미준비 / 권한 — 무시(진단 전용, 실패해도 라운드 동작 무관) */
+  }
 }
 
 // content script 가 없는 탭(확장 리로드 후 기존 탭, 설치 전부터 열려 있던 탭)에 프로그램적으로 주입.
@@ -84,6 +103,9 @@ chrome.runtime.onConnect.addListener((appPort) => {
       appPort.postMessage({ action: 'ERROR', code: 'ERR_001', message: 'Could not open LLM tab' })
       return
     }
+
+    // [Task #7 Phase 1] 프롬프트 전송 → 완성 fetch 발생 전에 MAIN world 인터셉터 선주입(진단 전용).
+    await installNetInterceptor(tabId)
 
     const csPort = await connectToCSWithRetry(tabId, `dom-cs:${llm}`)
     if (!csPort) {
