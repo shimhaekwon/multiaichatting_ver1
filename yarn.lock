@@ -4817,10 +4817,10 @@ __metadata:
   languageName: node
   linkType: hard
 
-"inter-ui@npm:^3.19.3":
-  version: 3.19.3
-  resolution: "inter-ui@npm:3.19.3"
-  checksum: 93b3cfd57e5592f87f503ab40724863768296606954735dd4c85ba0cc3287f66db99d22b0447f8d33955c99be14f1e515d5988b7c0f0abac17c465092c38306b
+"inter-ui@npm:^4.1.1":
+  version: 4.1.1
+  resolution: "inter-ui@npm:4.1.1"
+  checksum: fb809bead520fefdef61abfca8ff7865b697e0738d2341afd4faf0539536d45638ee7812533afe413cabe765faf7a20e8e22a34c3df7693839a3acd2be44d1a7
   languageName: node
   linkType: hard
 
@@ -6327,7 +6327,7 @@ __metadata:
     i18next: "npm:^23.7.11"
     i18next-browser-languagedetector: "npm:^7.2.0"
     immer: "npm:^10.0.3"
-    inter-ui: "npm:^3.19.3"
+    inter-ui: "npm:^4.1.1"
     jotai: "npm:^2.6.0"
     jotai-immer: "npm:^0.2.0"
     js-base64: "npm:^3.7.5"
